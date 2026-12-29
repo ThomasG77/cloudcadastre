@@ -35,7 +35,40 @@ export PATH='/root/.duckdb/cli/latest':$PATH
 cd /srv/
 git clone https://github.com/Jean-Roc/cloudcadastre.git
 cd cloudcadastre/scripts/pci
-python convert_shp_to_parquet.py --root /srv/cadastre/etalab-cadastre/etalab-cadastre/shp/departements/ --optionsgdal '-oo ENCODING=ISO8859-1 -makevalid'
+export my_workspace='/srv/cadastre/etalab-cadastre/etalab-cadastre/shp/departements/'
+export millesime='2026-12-01'
+python convert_shp_to_parquet.py --root $my_workspace --optionsgdal '-oo ENCODING=ISO8859-1 -makevalid'
 duckdb < duckdb_convert_pci.sql cadastre.duckdb
 python duckdb_export_pci.py
 ```
+
+Recette pour produire des parquets en point WGS 84 pour les parcelles (usage pour DVF)
+
+```
+cd /srv/
+git clone https://github.com/ThomasG77/cloudcadastre.git
+git checkout dinum
+cd cloudcadastre/scripts/pci
+declare -a files=("2026-03-01" "2025-12-01" "2025-09-01" "2025-04-01" "2025-01-01" "2024-10-01" "2024-07-01" "2024-04-01" "2024-01-01" "2023-10-01" "2023-07-01" "2023-04-01" "2023-01-01" "2022-10-01" "2022-07-01" "2022-04-01" "2022-01-01" "2021-10-01" "2021-07-01" "2021-04-01" "2021-02-01")
+
+millesimes=$(aws s3 ls --profile datagouv_cadastre cadastre/etalab-cadastre/ | awk '{print $2}' | sed 's#/##g' | sort -r)
+mkdir ../../parquets
+for i in $millesimes;
+  do echo $i;
+     mkdir -p ../../parquets/$i/departements/
+     aws s3 cp --recursive --exclude "*" --include "*parcelles*" --profile datagouv_cadastre s3://cadastre/etalab-cadastre/${i}/shp/departements/ ../../parquets/$i/departements/
+     export my_workspace=/srv/cloudcadastre/parquets/$i/departements/
+     export millesime=$i
+     python convert_shp_to_parquet.py --root $my_workspace --filter parcelles --optionsgdal '-oo ENCODING=ISO8859-1 -makevalid'
+     # duckdb < duckdb_convert_pci.sql cadastre.duckdb
+     # python duckdb_export_pci.py
+     duckdb < duckdb_convert_only_point.sql
+     mv cadastre_point_wgs84_cleaned.parquet "/srv/cloudcadastre/parquets/cadastre-point-wgs84-${millesime}.parquet"
+     # rm ../../cadastre.duckdb
+     # mv ../../cadastre.parquet ../../parquets/$i/
+     # rm ../../*.parquet
+     # rm -rf departements/
+     rm -rf ../../parquets/$millesime/departements/
+done;
+```
+

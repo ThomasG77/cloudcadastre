@@ -7,7 +7,7 @@ from pathlib import Path
 import zipfile
 
 
-def process_shapefile(shp_file, overwrite=False, optionsgdal=''):
+def process_shapefile(shp_file, overwrite=False, optionsgdal='', towgs84=False):
     """
     Traite un fichier shapefile en le convertissant au format PARQUET.
     
@@ -51,8 +51,11 @@ def process_shapefile(shp_file, overwrite=False, optionsgdal=''):
     if overwrite:
         cmd += '-overwrite '
     
+    with_wgs84 = ' '
+    if towgs84:
+        with_wgs84 = ' -t_srs EPSG:4326 '
     # Ajouter l'ordre des arguments en plaçant le fichier de sortie en premier, puis les options, puis le fichier d'entrée
-    cmd += f'-f PARQUET "{output_file}" "{shp_file}" -nln {filename} -dsco COMPRESSION=ZSTD ' + optionsgdal
+    cmd += f'-f PARQUET "{output_file}" "{shp_file}"{with_wgs84}-nln {filename} -dsco COMPRESSION=ZSTD ' + optionsgdal
     
     print(f"Traitement de {shp_file}")
     print(f"Exécution de la commande: {cmd}")
@@ -100,6 +103,8 @@ def main():
     parser.add_argument('--workers', type=int, default=4, help='Nombre de processus parallèles')
     parser.add_argument('--overwrite', action='store_true', help='Écrase les fichiers .parquet existants')
     parser.add_argument('--optionsgdal', required=False, help='Options GDAL à passer à ogr2ogr')
+    parser.add_argument('--filter', required=False, help='Filtrer le nom des fichiers selon les couches souhaitées. Noms séparés par des virgules')
+    parser.add_argument('--towgs84', action='store_true', required=False, help='Convertir en WGS84/EPSG:4326')
     args = parser.parse_args()
     
     # S'assurer que le chemin existe
@@ -114,12 +119,16 @@ def main():
     if not shp_files:
         print(f"Aucun fichier .shp trouvé dans {args.root} et ses sous-dossiers.")
         return
+
+    if args.filter is not None:
+        filtering = [i.strip() for i in args.filter.split(',')]
+        shp_files = [i for i in shp_files if [j for j in filtering if j in i]]
     
     print(f"Nombre de fichiers .shp trouvés: {len(shp_files)}")
     
     # Traitement parallèle des fichiers
     with concurrent.futures.ProcessPoolExecutor(max_workers=args.workers) as executor:
-        futures = {executor.submit(process_shapefile, shp_file, args.overwrite, args.optionsgdal): shp_file for shp_file in shp_files}
+        futures = {executor.submit(process_shapefile, shp_file, args.overwrite, args.optionsgdal, args.towgs84): shp_file for shp_file in shp_files}
         
         success_count = 0
         fail_count = 0

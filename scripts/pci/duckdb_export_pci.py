@@ -1,6 +1,8 @@
+import os
 from datetime import datetime
 import duckdb
 
+# my_workspace = os.environ.get('my_workspace')
 my_workspace = '/srv/cloudcadastre'
 
 pragma_limit = ["PRAGMA memory_limit='20GB'"]
