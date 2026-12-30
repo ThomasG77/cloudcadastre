@@ -1,11 +1,33 @@
 import os
 from datetime import datetime
+import json
 import duckdb
 
 # my_workspace = os.environ.get('my_workspace')
 my_workspace = '/srv/cloudcadastre'
 
-pragma_limit = ["PRAGMA memory_limit='20GB'"]
+pragma_limit = [
+    "PRAGMA memory_limit='20GB'",
+    # géométries manipulées en WKB brut (BLOB), voir duckdb_convert_pci.sql
+    "SET enable_geoparquet_conversion = false",
+]
+
+# Métadonnées GeoParquet écrites à la main : "crs": null = CRS inconnu/mixte.
+# Si la clé "crs" est absente, la spécification impose OGC:CRS84, ce qui serait faux ici.
+geo_metadata = json.dumps({
+    "version": "1.1.0",
+    "primary_column": "geometry",
+    "columns": {
+        "geometry": {
+            "encoding": "WKB",
+            "geometry_types": [],
+            "crs": None,
+            "covering": {"bbox": {
+                k: ["geometry_bbox", k] for k in ("xmin", "ymin", "xmax", "ymax")
+            }},
+        }
+    },
+})
 
 output_parquet_chunks = [f'''
 COPY (
@@ -66,7 +88,7 @@ group_parquet_query = [f'''
 -- regroupement de tous les fichiers parquet
 COPY (
 	SELECT * FROM read_parquet('{my_workspace}/cloudcadastre_*.parquet'))
-	TO '{my_workspace}/cadastre.parquet' (FORMAT parquet, COMPRESSION zstd);
+	TO '{my_workspace}/cadastre.parquet' (FORMAT parquet, COMPRESSION zstd, KV_METADATA {{geo: '{geo_metadata}'}});
 ''']
 
 sql_statements = pragma_limit + output_parquet_chunks + group_parquet_query

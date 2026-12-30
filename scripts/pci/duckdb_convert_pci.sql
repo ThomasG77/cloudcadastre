@@ -8,6 +8,13 @@ SET file_search_path = getenv('my_workspace');
 INSTALL spatial;
 LOAD spatial;
 
+-- DuckDB >= 1.5 : le CRS fait partie du type, GEOMETRY('EPSG:2154') et GEOMETRY('EPSG:2975')
+-- ne peuvent plus cohabiter dans une colonne. On lit donc la géométrie en WKB brut (BLOB, sans CRS) ;
+-- le SRID de chaque ligne est porté par la colonne geom_srid.
+-- Pour un calcul spatial : ST_GeomFromWKB(geometry)
+-- NE PAS utiliser union_by_name=true : pas d'erreur, mais tout est étiqueté avec le CRS du premier fichier
+SET enable_geoparquet_conversion = false;
+
 .timer on
 
 /*
@@ -62,13 +69,13 @@ WHERE parcelle IS NULL;
 
 /*
 -- attribution d'une commune par intersection pour les enregistrements sans attributs de localisation
--- désactivé pour être iso avec etatlab
+-- désactivé pour être iso avec etalab
 UPDATE subdivisions_fiscales_sanscommune
 SET commune = communes.commune, departement = communes.departement
 FROM communes
 WHERE 
-	ST_Contains(communes.geometry,
-	ST_PointOnSurface(subdivisions_fiscales_sanscommune.geometry));
+	ST_Contains(ST_GeomFromWKB(communes.geometry),
+	ST_PointOnSurface(ST_GeomFromWKB(subdivisions_fiscales_sanscommune.geometry)));
 	
 VACUUM subdivisions_fiscales_sanscommune;
 */
